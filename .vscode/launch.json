@@ -1,0 +1,39 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Run TravelManagementSystem",
+      "request": "launch",
+      "mainClass": "TravelManagementSystem",
+      "cwd": "${workspaceFolder}",
+      "classPaths": [
+        "${workspaceFolder}",
+        "${workspaceFolder}/lib/mysql-connector-j-9.6.0.jar"
+      ]
+    },
+    {
+      "type": "java",
+      "name": "Run TravelManagementSystem JavaFX",
+      "request": "launch",
+      "mainClass": "TravelManagementSystemFX",
+      "cwd": "${workspaceFolder}",
+      "vmArgs": "--module-path \"${workspaceFolder}/lib/javafx-sdk-25.0.3/lib\" --add-modules javafx.controls",
+      "classPaths": [
+        "${workspaceFolder}",
+        "${workspaceFolder}/lib/mysql-connector-j-9.6.0.jar"
+      ]
+    },
+    {
+      "type": "java",
+      "name": "Run TravelManagementSystem Website",
+      "request": "launch",
+      "mainClass": "TravelManagementWebServer",
+      "cwd": "${workspaceFolder}",
+      "classPaths": [
+        "${workspaceFolder}",
+        "${workspaceFolder}/lib/mysql-connector-j-9.6.0.jar"
+      ]
+    }
+  ]
+}

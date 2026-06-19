@@ -1,0 +1,10 @@
+{
+  "java.project.referencedLibraries": [
+    "lib/**/*.jar",
+    "lib/javafx-sdk-25.0.3/lib/*.jar"
+  ],
+  "code-runner.executorMap": {
+    "java": "cd $dir && javac --module-path \"lib\\javafx-sdk-25.0.3\\lib\" --add-modules javafx.controls -cp \".;lib\\mysql-connector-j-9.6.0.jar\" TravelManagementSystem.java $fileName && java --module-path \"lib\\javafx-sdk-25.0.3\\lib\" --add-modules javafx.controls -cp \".;lib\\mysql-connector-j-9.6.0.jar\" $fileNameWithoutExt"
+  },
+  "code-runner.runInTerminal": true
+}
