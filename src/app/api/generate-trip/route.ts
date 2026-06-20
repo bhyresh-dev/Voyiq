@@ -307,10 +307,10 @@ export async function POST(req: Request) {
   // Set status to generating immediately
   await authClient.database.from("trips").update({ status: "generating" }).eq("id", tripId);
 
-  // Fire and forget the background process
-  processBackgroundGeneration(requestData, user, isMock, apiKey, token).catch(console.error);
+  // Await the generation process to prevent Vercel from freezing/aborting it before completion
+  await processBackgroundGeneration(requestData, user, isMock, apiKey, token).catch(console.error);
 
-  return NextResponse.json({ success: true, tripId, message: "Generation started in background." });
+  return NextResponse.json({ success: true, tripId, message: "Generation complete." });
 }
 
 export async function PATCH(req: Request) {
