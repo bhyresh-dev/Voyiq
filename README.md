@@ -14,7 +14,7 @@ Whether you are an administrator managing multiple client bookings or a traveler
 * **Privacy by Design**: Storage is private; documents are viewed via short-lived, encrypted, single-use signed URLs.
 
 ### 🧠 AI Trip Planner
-* **NVIDIA NIM & OpenAI Integration**: Queries advanced LLMs to generate highly detailed itineraries based on destination, traveler preferences, duration (up to 7 days), and budget.
+* **Gemini Integration**: Queries advanced Gemini LLMs to generate highly detailed itineraries based on destination, traveler preferences, duration (up to 7 days), and budget.
 * **Triple-Option Itinerary**: Generates three distinct travel options (e.g., *Classic Highlights*, *Hidden Treasures & Local Eats*, *Adventure & Culture*) to give clients maximum flexibility.
 * **Geocoded Waypoints**: Automatically extracts latitudes, longitudes, timings, and cost estimates for every single stop.
 
@@ -26,8 +26,8 @@ Whether you are an administrator managing multiple client bookings or a traveler
 ### 🛡️ Security & Role-Based Access Control (RBAC)
 * **No Signup Privilege Escalation**: Registration forms default accounts to the `user` (Traveler) role.
 * **Admin-Only Management Console**: Admin credentials can only be created by existing logged-in administrators using secure, authenticated forms.
-* **Protected API Endpoints**: Generative AI endpoints are protected by Firebase token authentication and in-memory rate limiters (preventing DDoS and API quota abuse).
-* **Storage & Database Rules**: Includes strict `firestore.rules` and `supabase_storage_rules.sql` configuration templates.
+* **Protected API Endpoints**: Generative AI endpoints are protected by InsForge token authentication and in-memory rate limiters (preventing DDoS and API quota abuse).
+* **Storage & Database Rules**: Enforces Row Level Security (RLS) policies on the Postgres database defined in `schema.sql`.
 
 ---
 
@@ -37,18 +37,18 @@ Whether you are an administrator managing multiple client bookings or a traveler
 |---|---|
 | **Core Framework** | Next.js 16 (App Router), React 19, TypeScript |
 | **Styling & UI** | Tailwind CSS v4, Framer Motion, Lucide Icons |
-| **Database & Auth** | Firebase Auth, Firestore Database |
-| **Asset Storage** | Supabase Storage (Private Buckets) |
+| **Database & Auth** | InsForge Auth, Postgres Database |
+| **Asset Storage** | InsForge Storage (Private Buckets) |
 | **Mapping Engine** | Leaflet, React Leaflet (client-side dynamic loading) |
-| **AI Processing** | OpenAI SDK, NVIDIA NIM API |
+| **AI Processing** | Google Gemini API |
 
 ---
 
 ## 📁 Repository Structure
 
 ```text
-├── firestore.rules           # Security rules for Firestore collections
-├── supabase_storage_rules.sql # RLS policies and bucket configurations for Supabase Storage
+├── schema.sql                # SQL database schema and RLS policies for Postgres/InsForge
+├── insforge.toml             # InsForge project configurations
 ├── public/                   # Static public assets
 └── src/
     ├── app/
@@ -62,8 +62,7 @@ Whether you are an administrator managing multiple client bookings or a traveler
     ├── components/
     │   └── MapComponent.tsx  # Dynamic client-side Leaflet mapping component
     └── lib/
-        ├── firebaseClient.ts # Firebase Client Initialization
-        └── supabaseClient.ts # Supabase Client Initialization
+        └── insforge.ts       # InsForge Client Initialization
 ```
 
 ---
@@ -82,28 +81,23 @@ npm install
 ```
 
 ### 2. Configure Environment Variables
-Create a `.env.local` file in the root of the project and populate it with your Firebase, Supabase, and NVIDIA API credentials:
+Create a `.env.local` file in the root of the project and populate it with your InsForge and Google Gemini API credentials:
 
 ```ini
-# Firebase Client Credentials
-NEXT_PUBLIC_FIREBASE_API_KEY="your-firebase-api-key"
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN="your-project.firebaseapp.com"
-NEXT_PUBLIC_FIREBASE_PROJECT_ID="your-project-id"
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET="your-project.appspot.com"
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID="your-messaging-sender-id"
-NEXT_PUBLIC_FIREBASE_APP_ID="your-firebase-app-id"
+# InsForge Backend
+NEXT_PUBLIC_INSFORGE_URL="https://your-project.ap-southeast.insforge.app"
+NEXT_PUBLIC_INSFORGE_ANON_KEY="your-insforge-anon-key"
 
-# Supabase Storage Credentials (for Document Uploads)
-NEXT_PUBLIC_SUPABASE_URL="https://your-supabase-project.supabase.co"
-NEXT_PUBLIC_SUPABASE_ANON_KEY="your-supabase-anon-key"
-
-# NVIDIA NIM AI API Key (from build.nvidia.com)
-NVIDIA_API_KEY="your-nvidia-api-key"
+# Google Gemini API Key
+GEMINI_API_KEY="your-gemini-key"
 ```
 
 ### 3. Deploy Database & Storage Security Rules
-* **Firestore**: Apply the rules in `firestore.rules` directly to your Firebase Console under Firestore Rules.
-* **Supabase Storage**: Run the queries in `supabase_storage_rules.sql` in the Supabase SQL Editor to make the `travel-docs` bucket private and enforce read/write permissions.
+Database tables and Row Level Security (RLS) policies are defined in `schema.sql` and can be deployed directly to your database instance or handled by InsForge migrations.
+
+### Administrator provisioning
+
+Public registration always creates a traveler account. Administrators can be provisioned using secure database operations or the admin management endpoint.
 
 ### 4. Run the Development Server
 ```bash

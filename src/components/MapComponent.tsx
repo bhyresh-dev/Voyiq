@@ -2,10 +2,9 @@
 
 import { useEffect } from "react";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
-import L from "leaflet";
 
 const createIcon = (color: string) => {
-  if (typeof window === "undefined") return undefined as any;
+  const L = require("leaflet");
   return new L.DivIcon({
     html: `<span style="background-color: ${color}; width: 14px; height: 14px; display: block; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 6px rgba(0,0,0,0.5);"></span>`,
     className: "custom-leaflet-icon",
@@ -15,7 +14,7 @@ const createIcon = (color: string) => {
 };
 
 const getActiveIcon = () => {
-  if (typeof window === "undefined") return undefined as any;
+  const L = require("leaflet");
   return new L.DivIcon({
     html: `<span style="background-color: #ef4444; width: 18px; height: 18px; display: block; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 12px #ef4444; position: relative;">
              <span class="ping-ring"></span>

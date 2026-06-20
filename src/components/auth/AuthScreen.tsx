@@ -1,0 +1,138 @@
+"use client";
+
+import React, { useState } from "react";
+import { Compass, Mail, Lock, User, Sparkles } from "lucide-react";
+import { insforge } from "@/lib/insforge";
+import { useVoyiq } from "@/lib/VoyiqContext";
+
+export default function AuthScreen() {
+  const { showToast, refreshSession } = useVoyiq();
+  const [isLogin, setIsLogin] = useState(true);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authName, setAuthName] = useState("");
+  const [loadingAuth, setLoadingAuth] = useState(false);
+
+  const handleAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoadingAuth(true);
+    try {
+      if (isLogin) {
+        const { error } = await insforge.auth.signInWithPassword({
+          email: authEmail,
+          password: authPassword,
+        });
+        if (error) throw error;
+        await refreshSession();
+        showToast("Signed in successfully!");
+      } else {
+        const { data, error } = await insforge.auth.signUp({
+          email: authEmail,
+          password: authPassword,
+        });
+        if (error) throw error;
+
+        if (data?.user) {
+          const { error: dbError } = await insforge.database.from('users').insert([{
+            id: data.user.id,
+            email: authEmail,
+            username: authName,
+            role: 'user'
+          }]);
+          if (dbError) throw dbError;
+        }
+        await refreshSession();
+        showToast("Account created successfully!");
+      }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Authentication failed");
+    } finally {
+      setLoadingAuth(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center p-6 relative overflow-hidden text-slate-100">
+      <div className="absolute inset-0 z-0">
+        <div className="absolute top-1/4 left-1/4 w-[500px] h-[500px] bg-blue-600/10 blur-[120px] rounded-full mix-blend-screen pointer-events-none"></div>
+        <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] bg-emerald-600/10 blur-[100px] rounded-full mix-blend-screen pointer-events-none"></div>
+        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10"></div>
+      </div>
+
+      <div className="w-full max-w-md bg-slate-900/60 backdrop-blur-xl border border-slate-800 rounded-3xl p-8 z-10 shadow-2xl relative">
+        <div className="text-center mb-8">
+          <div className="inline-flex p-3 bg-blue-600/10 text-blue-400 rounded-2xl mb-4 shadow-[0_0_20px_rgba(37,99,235,0.2)]">
+            <Compass className="w-8 h-8" />
+          </div>
+          <h2 className="text-2xl font-bold tracking-tight bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">Voyiq</h2>
+          <p className="text-slate-400 text-sm mt-1">Premium AI Travel Intelligence</p>
+        </div>
+
+        <form onSubmit={handleAuth} className="space-y-5">
+          {!isLogin && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-400 block">Full Name</label>
+              <div className="relative">
+                <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                <input
+                  type="text"
+                  required
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  className="w-full bg-slate-950/50 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:border-blue-500 transition-colors placeholder-slate-600"
+                  placeholder="Alex Wander"
+                />
+              </div>
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-400 block">Email Address</label>
+            <div className="relative">
+              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+              <input
+                type="email"
+                required
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                className="w-full bg-slate-950/50 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:border-blue-500 transition-colors placeholder-slate-600"
+                placeholder="alex@example.com"
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-400 block">Password</label>
+            <div className="relative">
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+              <input
+                type="password"
+                required
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                className="w-full bg-slate-950/50 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:border-blue-500 transition-colors placeholder-slate-600"
+                placeholder="••••••••"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={loadingAuth}
+            className="w-full bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 disabled:from-slate-800 disabled:to-slate-800 transition-all text-white font-bold rounded-xl py-3.5 text-sm shadow-[0_0_20px_rgba(37,99,235,0.3)] flex justify-center items-center gap-2"
+          >
+            {loadingAuth ? "Processing..." : isLogin ? "Sign In to Workspace" : "Create Account"}
+            {!loadingAuth && !isLogin && <Sparkles className="w-4 h-4" />}
+          </button>
+        </form>
+
+        <div className="mt-6 text-center">
+          <button
+            type="button"
+            onClick={() => setIsLogin(!isLogin)}
+            className="text-xs text-slate-400 hover:text-blue-400 transition-colors"
+          >
+            {isLogin ? "Need an account? Create one" : "Already have an account? Sign in"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

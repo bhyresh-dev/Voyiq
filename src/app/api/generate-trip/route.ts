@@ -1,5 +1,81 @@
 import { NextResponse } from "next/server";
-import OpenAI from "openai";
+import { GoogleGenAI } from "@google/genai";
+import { randomUUID } from "node:crypto";
+import { requireUser } from "@/lib/serverAuth";
+import { enforceTripGenerationRateLimit } from "@/lib/rateLimit";
+import { insforge } from "@/lib/insforge";
+import { createServerClient } from "@insforge/sdk/ssr";
+import { validateTripRequest } from "@/lib/tripRequestValidation.mjs";
+
+const DOCUMENT_BUCKET = "documents";
+const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
+const ALLOWED_DOCUMENT_TYPES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
+function unauthorized(error: unknown) {
+  const message = error instanceof Error ? error.message : "Authentication failed.";
+  return NextResponse.json({ success: false, error: message }, { status: 401 });
+}
+
+export async function GET(req: Request) {
+  let user;
+  try {
+    user = await requireUser(req);
+  } catch (error) {
+    return unauthorized(error);
+  }
+
+  const documentPath = new URL(req.url).searchParams.get("documentPath") ?? "";
+  if (!documentPath || (!documentPath.startsWith(`${user.id}/`) && user.role !== "admin")) {
+    return NextResponse.json({ success: false, error: "Document access denied." }, { status: 403 });
+  }
+
+  const { data, error } = await insforge.storage
+    .from(DOCUMENT_BUCKET)
+    .createSignedUrl(documentPath, 60);
+
+  if (error || !data) return NextResponse.json({ success: false, error: "Document not found." }, { status: 404 });
+  return NextResponse.json({ success: true, signedUrl: data.signedUrl });
+}
+
+export async function PUT(req: Request) {
+  let user;
+  try {
+    user = await requireUser(req);
+  } catch (error) {
+    return unauthorized(error);
+  }
+
+  const formData = await req.formData();
+  const document = formData.get("document");
+  if (!(document instanceof File)) {
+    return NextResponse.json({ success: false, error: "A document file is required." }, { status: 400 });
+  }
+  if (!ALLOWED_DOCUMENT_TYPES.has(document.type) || document.size > MAX_DOCUMENT_SIZE) {
+    return NextResponse.json(
+      { success: false, error: "Documents must be PDF, JPEG, PNG, or WebP and no larger than 10 MB." },
+      { status: 400 },
+    );
+  }
+
+  const extension = document.name.split(".").pop()?.replace(/[^a-z0-9]/gi, "").toLowerCase() || "bin";
+  const documentPath = `${user.id}/${randomUUID()}.${extension}`;
+
+  const { error } = await insforge.storage.from(DOCUMENT_BUCKET).upload(
+    documentPath,
+    document, // passing File object directly instead of Buffer
+  );
+
+  if (error) {
+    console.error("Private document upload failed:", error);
+    return NextResponse.json({ success: false, error: "Document upload failed." }, { status: 500 });
+  }
+  return NextResponse.json({ success: true, documentPath });
+}
 
 const MOCK_DESTINATIONS: Record<string, { lat: number; lng: number; spots: string[] }> = {
   delhi: {
@@ -56,194 +132,199 @@ const getCoords = (city: string) => {
   };
 };
 
-export async function POST(req: Request) {
-  try {
-    const { fromCity, toCity, days, interests, history, previousOptions } = await req.json();
-    const daysCount = Math.max(1, Math.min(7, parseInt(days) || 3));
-    const isRefinement = history && history.length > 0 && previousOptions;
+async function processBackgroundGeneration(requestData: any, user: any, isMock: boolean, apiKey: string | undefined, token: string) {
+  const { tripId, fromCity, toCity, days, interests, history, previousOptions, templateData } = requestData;
+  const daysCount = days;
+  const isRefinement = history && history.length > 0 && previousOptions;
+  
+  const authClient = createServerClient({ accessToken: token });
 
-    const apiKey = process.env.NVIDIA_API_KEY;
-    const isMock = !apiKey || apiKey.includes("your-nvidia-key");
+  try {
+    let finalItinerary;
 
     if (isMock) {
-      await new Promise((res) => setTimeout(res, 800));
-
-      const source = getCoords(fromCity);
+      await new Promise((res) => setTimeout(res, 3000)); // Simulate longer work
       const dest = getCoords(toCity);
-
-      // We will generate 3 separate options:
-      // Option A: Classic Highlights
-      // Option B: Hidden Treasures & Local Eats
-      // Option C: Adventure & Cultural Immersion
-
-      const generateOption = (themeName: string, spotOffset: number, costMultiplier: number) => {
-        const waypoints = [];
-
-        // Start waypoint
-        waypoints.push({
-          day: 1,
-          time: "08:00 AM",
-          locationName: `${fromCity} Airport`,
-          latitude: source.lat,
-          longitude: source.lng,
-          activity: `Boarding call: departure flight from ${fromCity} to ${toCity} for ${themeName} tour`,
-          cost: Math.round((4000 + Math.abs(toCity.length * 150)) * costMultiplier),
-          status: "pending",
+      const mockDays = [];
+      for (let d = 1; d <= daysCount; d++) {
+        mockDays.push({
+          dayNumber: d,
+          primarySchedule: [
+            {
+              locationName: dest.spots[(d * 2 - 2) % dest.spots.length],
+              description: `Morning exploration at ${dest.spots[(d * 2 - 2) % dest.spots.length]}`,
+              arrivalTime: "09:30 AM",
+              recommendedDuration: "2 hours",
+              distanceFromPrevious: d === 1 ? "15 km from Airport" : "5 km from hotel",
+              travelTimeFromPrevious: "30 mins",
+              entryFee: 500,
+              activityCost: 200,
+              foodCost: 300,
+              bestVisitingTime: "Early Morning",
+              tips: "Buy tickets online to skip the line.",
+              latitude: dest.lat + (d * 0.015),
+              longitude: dest.lng + (d * 0.012),
+              status: "pending"
+            }
+          ],
+          alternativeOptions: ["Local Museum", "City Park Walk"],
+          breakfast: "Hotel Buffet",
+          lunch: "Street Food",
+          dinner: "Fine Dining",
+          localSpecialties: ["Local Curry"],
+          suggestedCafes: ["Cafe Central"],
+          dailySummary: `Day ${d} covers the major highlights.`,
+          totalDistance: "25 km",
+          totalTravelTime: "1.5 hours",
+          estimatedDailyBudget: 2700,
+          recommendedStay: `${toCity} Central Hotel`
         });
+      }
 
-        for (let d = 1; d <= daysCount; d++) {
-          const idx1 = (spotOffset + (d - 1) * 2) % dest.spots.length;
-          const idx2 = (spotOffset + (d - 1) * 2 + 1) % dest.spots.length;
-
-          waypoints.push({
-            day: d,
-            time: "10:30 AM",
-            locationName: dest.spots[idx1],
-            latitude: dest.lat + (d * 0.015 - 0.02) + (spotOffset * 0.005),
-            longitude: dest.lng + (d * 0.012 - 0.025) - (spotOffset * 0.005),
-            activity: `Morning attraction: Guided tour of ${dest.spots[idx1]} themed around ${interests || "local hotspots"}.`,
-            cost: Math.round((180 + idx1 * 30) * costMultiplier),
-            status: "pending",
-          });
-
-          waypoints.push({
-            day: d,
-            time: "03:30 PM",
-            locationName: dest.spots[idx2],
-            latitude: dest.lat - (d * 0.012 - 0.025) - (spotOffset * 0.005),
-            longitude: dest.lng - (d * 0.015 - 0.02) + (spotOffset * 0.005),
-            activity: `Afternoon tour: Leisure walk and local experiences at ${dest.spots[idx2]}.`,
-            cost: Math.round((220 + idx2 * 40) * costMultiplier),
-            status: "pending",
-          });
-        }
-
-        waypoints.push({
-          day: daysCount,
-          time: "08:00 PM",
-          locationName: `${themeName} Preferred Lodging, ${toCity}`,
-          latitude: dest.lat + (spotOffset * 0.008),
-          longitude: dest.lng - (spotOffset * 0.008),
-          activity: `Arrive at stay and check in for final rest`,
-          cost: Math.round(1100 * daysCount * costMultiplier),
-          status: "pending",
-        });
-
-        return waypoints;
+      finalItinerary = {
+        tripBudget: { total: 2700 * daysCount + 15000, accommodation: 10000, transportation: 5000, food: 2000 * daysCount, activity: 700 * daysCount },
+        packingRecommendations: ["Comfortable shoes"],
+        bestTimeToVisit: "October to March",
+        travelNotes: "Keep local currency handy.",
+        days: mockDays
       };
-
-      return NextResponse.json({
-        success: true,
-        isMock: true,
-        optionA: {
-          title: `Option A: Classic ${toCity} Discovery`,
-          description: `Enjoy the essential landmarks, museums, and historical hotspots of ${toCity}.`,
-          waypoints: generateOption("Classic Heritage Hotel", 0, 1.0),
-        },
-        optionB: {
-          title: `Option B: Hidden ${toCity} Secrets`,
-          description: `Step off the beaten path to explore local neighborhoods, cozy cafes, and secret views of ${toCity}.`,
-          waypoints: generateOption("Boutique Townhouse", 2, 0.85),
-        },
-        optionC: {
-          title: `Option C: ${toCity} Active Explorer`,
-          description: `An immersive itinerary packed with city activities, culinary tours, and high-energy experiences.`,
-          waypoints: generateOption("Modern Hub Stay", 4, 1.2),
-        },
-      });
-    }
-
-    const openai = new OpenAI({
-      apiKey: apiKey,
-      baseURL: "https://integrate.api.nvidia.com/v1",
-    });
-
-    const baseSystemPrompt = `You are a senior travel advisor. You must output only a valid, strictly formatted JSON object containing three distinct travel plan options (optionA, optionB, optionC) for the route requested.
-Do not include any Markdown wrap like \`\`\`json or trailing conversational text. The entire string must be JSON-parseable.
-
-The returned JSON structure must strictly look like this:
-{
-  "optionA": {
-    "title": "Classic Itinerary Title",
-    "description": "Short description of the classic highlights",
-    "waypoints": [
-      {
-        "day": number,
-        "time": "HH:MM AM/PM",
-        "locationName": "Attraction Name",
-        "latitude": number,
-        "longitude": number,
-        "activity": "Detailed activity description",
-        "cost": number,
-        "status": "pending"
-      }
-    ]
-  },
-  "optionB": {
-    "title": "Local Secrets & Food Title",
-    "description": "Short description of local secrets/food trail theme",
-    "waypoints": [...]
-  },
-  "optionC": {
-    "title": "Adventure & Culture Title",
-    "description": "Short description of active/adventure/culture theme",
-    "waypoints": [...]
-  }
-}`;
-
-    const systemPrompt = isRefinement
-      ? `${baseSystemPrompt}\n\nYou are refining an existing set of options based on the user's latest feedback. Maintain the JSON structure and valid coordinates.`
-      : baseSystemPrompt;
-
-    let messages: any[] = [
-      {
-        role: "system",
-        content: systemPrompt,
-      }
-    ];
-
-    if (isRefinement) {
-      // Pass the previous conversation
-      for (const msg of history) {
-        messages.push({
-          role: msg.sender === "bot" ? "assistant" : "user",
-          content: msg.sender === "bot" ? JSON.stringify(msg.options) : msg.text,
-        });
-      }
-      // Add the latest user request with previousOptions context
-      messages.push({
-        role: "user",
-        content: `Refine these options based on my feedback. Ensure realistic coordinates.\n\nCurrent Options: ${JSON.stringify(previousOptions, null, 2)}\n\nMy Feedback/Request: ${interests}`,
-      });
     } else {
-      messages.push({
-        role: "user",
-        content: `Generate three ${daysCount}-day itinerary options from ${fromCity} to ${toCity} with the theme: ${interests || "General Exploration"}. Make sure all coordinates are valid numbers and correct for the locations.`,
+      const ai = new GoogleGenAI({ apiKey: apiKey });
+      const baseSystemPrompt = `You are a premium travel consultant. Output ONLY a valid JSON object containing a detailed itinerary.
+{
+  "tripBudget": { "total": number, "accommodation": number, "transportation": number, "food": number, "activity": number },
+  "packingRecommendations": ["string"],
+  "bestTimeToVisit": "string",
+  "travelNotes": "string",
+  "days": [{
+    "dayNumber": number,
+    "primarySchedule": [{ "locationName": "string", "description": "string", "arrivalTime": "HH:MM", "recommendedDuration": "string", "distanceFromPrevious": "string", "travelTimeFromPrevious": "string", "entryFee": number, "activityCost": number, "foodCost": number, "bestVisitingTime": "string", "tips": "string", "latitude": number, "longitude": number, "status": "pending" }],
+    "alternativeOptions": ["string"], "breakfast": "string", "lunch": "string", "dinner": "string", "localSpecialties": ["string"], "suggestedCafes": ["string"], "dailySummary": "string", "totalDistance": "string", "totalTravelTime": "string", "estimatedDailyBudget": number, "recommendedStay": "string"
+  }]
+}`;
+      
+      let templateInstructions = "";
+      if (templateData) {
+        templateInstructions = `\n\nTEMPLATE CONSTRAINTS:\n- Travel Style: ${templateData.travelStyle}\n- Priority Focus: ${templateData.priority?.join(', ')}`;
+      }
+
+      const systemPrompt = isRefinement ? `${baseSystemPrompt}\n\nYou are refining an existing itinerary.${templateInstructions}` : `${baseSystemPrompt}${templateInstructions}`;
+      const promptContext = isRefinement
+        ? `Previous Itinerary: ${JSON.stringify(previousOptions, null, 2)}\n\nUser Request: ${interests}`
+        : `Generate a single optimized ${daysCount}-day itinerary from ${fromCity} to ${toCity} with the theme: ${interests || "Exploration"}. Ensure real coordinates.`;
+
+      const completion = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: promptContext,
+        config: { systemInstruction: systemPrompt, temperature: 0.2 }
       });
+
+      const content = completion.text || "";
+      const sanitized = (content.match(/\{[\s\S]*\}/)?.[0] || content.replace(/```json/g, "").replace(/```/g, "")).trim();
+      finalItinerary = JSON.parse(sanitized);
     }
 
-    const completion = await openai.chat.completions.create({
-      model: "meta/llama-3-70b-instruct",
-      messages: messages,
-      temperature: 0.2,
-    });
+    // Success: Update database trip record
+    const aiResponseMsg = {
+      sender: "system",
+      message: `Awesome! I've crafted a comprehensive professional itinerary based on your prompt. You can inspect the detailed daily schedules, budget, and alternatives.`,
+      timestamp: new Date().toISOString()
+    };
 
-    const content = completion.choices[0]?.message?.content || "";
-    const sanitized = content.replace(/```json/g, "").replace(/```/g, "").trim();
-    const data = JSON.parse(sanitized);
+    const flatWaypoints = finalItinerary.days.flatMap((day: any) => day.primarySchedule.map((wp: any) => ({
+      day: day.dayNumber,
+      time: wp.arrivalTime,
+      locationName: wp.locationName,
+      latitude: wp.latitude,
+      longitude: wp.longitude,
+      activity: wp.description,
+      cost: wp.activityCost + wp.entryFee + wp.foodCost,
+      status: "pending"
+    })));
 
+    // Fetch existing history to append
+    const { data: currentTrip } = await authClient.database.from("trips").select("chat_history").eq("id", tripId).single();
+    const updatedHistory = [...(currentTrip?.chat_history || []), aiResponseMsg];
+
+    await authClient.database.from("trips").update({
+      status: "draft",
+      itinerary: finalItinerary,
+      waypoints: flatWaypoints,
+      chat_history: updatedHistory,
+      budget: finalItinerary.tripBudget.total,
+    }).eq("id", tripId);
+
+  } catch (error: any) {
+    console.error("Background Job Error:", error);
+    // On failure, revert status so user can retry
+    const errorMsg = { sender: "system", message: `Generation failed: ${error.message || "Unknown error"}. Please try again.`, timestamp: new Date().toISOString() };
+    try {
+      const { data: currentTrip } = await authClient.database.from("trips").select("chat_history").eq("id", tripId).single();
+      await authClient.database.from("trips").update({
+        status: "draft",
+        chat_history: [...(currentTrip?.chat_history || []), errorMsg]
+      }).eq("id", tripId);
+    } catch (e) {
+      console.error("Failed to write error message to DB", e);
+    }
+  }
+}
+
+export async function POST(req: Request) {
+  let user;
+  const authHeader = req.headers.get("authorization");
+  const token = authHeader?.match(/^Bearer (.+)$/i)?.[1] || "";
+  
+  try { user = await requireUser(req); } catch (e) { return unauthorized(e); }
+
+  try {
+    if (!(await enforceTripGenerationRateLimit(req, user.id))) {
+      return NextResponse.json({ success: false, error: "Trip generation limit reached." }, { status: 429 });
+    }
+  } catch (error) {
+    return NextResponse.json({ success: false, error: "Security service unavailable." }, { status: 503 });
+  }
+
+  let requestData;
+  try {
+    const contentLength = Number(req.headers.get("content-length") || 0);
+    if (contentLength > 150_000) throw new Error("Request body too large.");
+    requestData = await req.json();
+  } catch (error) {
+    return NextResponse.json({ success: false, error: "Invalid request body." }, { status: 400 });
+  }
+
+  const { tripId } = requestData;
+  if (!tripId) {
+    return NextResponse.json({ success: false, error: "tripId is required for background generation." }, { status: 400 });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  const isMock = !apiKey || apiKey.includes("your-gemini-key");
+  
+  const authClient = createServerClient({ accessToken: token });
+
+  // Set status to generating immediately
+  await authClient.database.from("trips").update({ status: "generating" }).eq("id", tripId);
+
+  // Fire and forget the background process
+  processBackgroundGeneration(requestData, user, isMock, apiKey, token).catch(console.error);
+
+  return NextResponse.json({ success: true, tripId, message: "Generation started in background." });
+}
+
+export async function PATCH(req: Request) {
+  try {
+    await requireUser(req);
+    const { message } = await req.json();
+    
+    // For now, return a mock response for the journey tracker chat
     return NextResponse.json({
       success: true,
-      isMock: false,
-      optionA: data.optionA,
-      optionB: data.optionB,
-      optionC: data.optionC,
+      reply: `I received your message: "${message}". The support team will review this shortly.`
     });
-  } catch (error: any) {
-    console.error("NVIDIA Multimodal Generator Error:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to generate multi-plan options. Using server fallback." },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : "Chat failed.";
+    return NextResponse.json({ success: false, error: msg }, { status: 401 });
   }
 }
