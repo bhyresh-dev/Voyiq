@@ -245,10 +245,10 @@ export function VoyiqProvider({ children }: { children: React.ReactNode }) {
       const tripsPromise = insforge.database.from("trips").select("*").eq("user_id", user.id).order('created_at', { ascending: false });
 
       const [custSnapRes, tripSnapRes] = await Promise.all([customersPromise, tripsPromise]);
-      if (custSnapRes.error && (custSnapRes.error as any).message) {
+      if (custSnapRes.error) {
         console.error("Customers Fetch Error:", custSnapRes.error);
       }
-      if (tripSnapRes.error && (tripSnapRes.error as any).message) {
+      if (tripSnapRes.error) {
         console.error("Trips Fetch Error:", tripSnapRes.error);
       }
 
@@ -329,7 +329,10 @@ export function VoyiqProvider({ children }: { children: React.ReactNode }) {
       role: "user",
     };
     try {
-      const { data: profileSnapshot } = await insforge.database.from("users").select("*").eq("id", authUser.id).single();
+      const { data: profileSnapshot, error: profileError } = await insforge.database.from("users").select("*").eq("id", authUser.id).single();
+      if (profileError && (profileError as any).code !== "PGRST116") {
+        console.error("Resolve User Profile Error:", profileError);
+      }
       if (profileSnapshot) {
         profile = {
           ...profile,
